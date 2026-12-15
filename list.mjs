@@ -32,11 +32,11 @@ function newItem(product, member, extra = {}) {
 }
 
 export function applyListChange(state, member, data) {
-  const actions = ["add", "remove", "carry", "routine", "skip", "finish"];
+  const actions = ["add", "remove", "category", "carry", "routine", "skip", "finish"];
   if (!actions.includes(data.action)) throw new ListError("הפעולה לא מוכרת.");
   if (data.round !== state.round) throw new ListError("הרשימה התחלפה. הרשימה המעודכנת נטענה.", 409);
   const owner = member.role === "owner";
-  if (!owner && !["add", "remove"].includes(data.action)) throw new ListError("פעולה זו זמינה למנהלת הרשימה.", 403);
+  if (!owner && !["add", "remove", "category"].includes(data.action)) throw new ListError("פעולה זו זמינה למנהלת הרשימה.", 403);
   const item = state.items.find(({ id }) => id === data.id);
   const routine = state.routines.find(({ id }) => id === data.id);
 
@@ -56,6 +56,15 @@ export function applyListChange(state, member, data) {
       if (!owner && item.authorId !== member.id) throw new ListError("אפשר להסיר רק מוצרים שהוספת.", 403);
       state.items = state.items.filter(({ id }) => id !== item.id);
       break;
+    case "category": {
+      if (!item) throw new ListError("המוצר כבר הוסר.", 404);
+      if (!owner && item.authorId !== member.id) throw new ListError("אפשר לשנות מחלקה רק למוצרים שהוספת.", 403);
+      if (!departments.some(([key]) => key === data.category)) throw new ListError("יש לבחור מחלקה מהרשימה.");
+      item.category = data.category;
+      const template = owner && item.routineId && state.routines.find(entry => entry.id === item.routineId);
+      if (template) template.category = data.category;
+      break;
+    }
     case "carry":
       if (!item) throw new ListError("המוצר כבר הוסר.", 404);
       item.carry = Boolean(data.enabled);
