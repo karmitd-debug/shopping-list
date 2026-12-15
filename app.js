@@ -2,7 +2,10 @@ import { apiBase } from "./config.js";
 import { applyListChange, cleanName, departments } from "./list.mjs";
 
 const byId = id => document.getElementById(id);
-const inviteToken = new URLSearchParams(location.hash.slice(1)).get("join");
+const linkParams = new URLSearchParams(location.hash.slice(1));
+const inviteToken = linkParams.get("join");
+let pairingFromLink = linkParams.get("manage");
+if (pairingFromLink) history.replaceState(null, "", location.pathname + location.search);
 const storageKey = "shopping-family-session-v1";
 const demoKey = "shopping-family-demo-v1";
 const productForm = byId("product-form");
@@ -49,7 +52,21 @@ async function request(path, body) {
   return result;
 }
 
+function ownerCode(value) {
+  try {
+    const url = new URL(value);
+    if (url.origin === location.origin) return new URLSearchParams(url.hash.slice(1)).get("manage");
+  } catch { /* A family invitation can also be pasted as a code. */ }
+  return null;
+}
+
 function refreshEntryButton() {
+  const pairing = pairingFromLink || ownerCode(byId("entry-invite").value.trim());
+  byId("entry-name").closest("label").hidden = Boolean(pairing);
+  if (pairing) {
+    byId("entry-button").textContent = "פתיחת הרשימה כמנהלת";
+    return;
+  }
   byId("entry-button").textContent = inviteToken || byId("entry-invite").value.trim() ? "הצטרפות" : "יצירת הרשימה";
 }
 
@@ -69,11 +86,11 @@ function entry() {
   byId("dashboard").hidden = true;
   byId("hero-actions").hidden = true;
   byId("identity").textContent = "";
-  byId("entry-title").textContent = !apiBase ? "תצוגת ניסיון" : inviteToken ? "הצטרפות לרשימה המשפחתית" : "פתיחת רשימה משפחתית";
+  byId("entry-title").textContent = !apiBase ? "תצוגת ניסיון" : pairingFromLink ? "חיבור מכשיר של מנהלת הרשימה" : inviteToken ? "הצטרפות לרשימה המשפחתית" : "פתיחת רשימה משפחתית";
   byId("entry-copy").textContent = !apiBase
     ? "בתצוגת הניסיון השינויים נשמרים במכשיר הזה. הסנכרון המשפחתי יפעל לאחר חיבור השרת."
-    : inviteToken ? "בחרו שם שיופיע ליד המוצרים שתוסיפו." : "אחרי פתיחת הרשימה יופיע קישור הזמנה לבני המשפחה.";
-  byId("invite-entry").hidden = Boolean(inviteToken);
+    : pairingFromLink ? "החיבור יפתח את הרשימה הקיימת במכשיר הזה." : inviteToken ? "בחרו שם שיופיע ליד המוצרים שתוסיפו." : "אחרי פתיחת הרשימה יופיע קישור הזמנה לבני המשפחה.";
+  byId("invite-entry").hidden = Boolean(inviteToken || pairingFromLink);
   refreshEntryButton();
   form.hidden = !apiBase;
   byId("demo").hidden = Boolean(apiBase);
@@ -248,7 +265,7 @@ function startDemo() {
 }
 
 async function refresh() {
-  if (!session || demo || busy || document.hidden) return;
+  if (!session || pairingFromLink || demo || busy || document.hidden) return;
   try {
     const data = await request("/list");
     if (!busy && (!snapshot || data.revision > snapshot.revision)) show(data);
@@ -297,6 +314,45 @@ function showInvite() {
   byId("invite-link").value = link;
   byId("wa-invite").href = "https://wa.me/?text=" + encodeURIComponent("מצטרפים לרשימת הקניות המשפחתית שלנו: " + link);
 }
+const pairingDialog = element("dialog");
+const pairingTitle = element("h2", "חיבור הנייד כמנהלת");
+pairingTitle.id = "pairing-title";
+pairingDialog.setAttribute("aria-labelledby", pairingTitle.id);
+const pairingHint = element("p", "זה קישור אישי לשימוש אחד, ל־15 דקות. בנייד פתחי אותו, או הדביקי אותו בשדה קישור ההזמנה באפליקציה שכבר התקנת.");
+const pairingInput = element("input");
+pairingInput.readOnly = true;
+pairingInput.dir = "ltr";
+pairingInput.setAttribute("aria-label", "קישור אישי למנהלת");
+const pairingStatus = element("p");
+pairingStatus.setAttribute("role", "status");
+const pairingCopy = button("העתקה", async () => {
+  try {
+    await navigator.clipboard.writeText(pairingInput.value);
+    pairingStatus.textContent = "הקישור הועתק.";
+  } catch {
+    pairingInput.select();
+  }
+}, "primary");
+pairingDialog.append(pairingTitle, pairingHint, pairingInput, pairingCopy,
+  button("סגירה", () => pairingDialog.close()), pairingStatus);
+document.body.append(pairingDialog);
+byId("owner").append(button("חיבור הנייד כמנהלת", async () => {
+  if (demo || busy) return;
+  busy = true;
+  try {
+    const { code } = await request("/pair", {});
+    const url = new URL("./", location.href);
+    url.hash = new URLSearchParams({ manage: code });
+    pairingInput.value = url.href;
+    pairingStatus.textContent = "";
+    pairingDialog.showModal();
+  } catch (error) {
+    notice(error.status ? error.message : "לא ניתן ליצור קישור כרגע. נסי שוב.");
+  } finally {
+    busy = false;
+  }
+}, "soft"));
+
 byId("invite").addEventListener("click", () => {
   byId("share-status").textContent = "";
   showInvite();
@@ -369,7 +425,9 @@ entryForm.addEventListener("submit", async event => {
   if (entryButton.disabled) return;
   entryFeedback.hidden = true;
   const name = entryName.value.trim();
-  if (!name) {
+  const writtenInvite = byId("entry-invite").value.trim();
+  const pairing = pairingFromLink || ownerCode(writtenInvite);
+  if (!name && !pairing) {
     entryFeedback.textContent = "כדי לפתוח רשימה או להצטרף, יש למלא את השדה ״השם שלך״.";
     entryFeedback.hidden = false;
     entryName.focus();
@@ -379,9 +437,11 @@ entryForm.addEventListener("submit", async event => {
   entryButton.textContent = "מתחברת…";
   notice();
   try {
-    const writtenInvite = byId("entry-invite").value.trim();
-    const invite = inviteToken || (writtenInvite ? readInvite(writtenInvite) : null);
-    const data = await request(invite ? "/join" : "/create", { name: cleanName(name), invite });
+    const invite = !pairing && (inviteToken || (writtenInvite ? readInvite(writtenInvite) : null));
+    const data = pairing
+      ? await request("/connect", { code: pairing })
+      : await request(invite ? "/join" : "/create", { name: cleanName(name), invite });
+    pairingFromLink = null;
     session = data.token;
     try {
       localStorage.setItem(storageKey, session);
@@ -399,8 +459,16 @@ entryForm.addEventListener("submit", async event => {
   }
 });
 
+window.addEventListener("hashchange", () => {
+  const code = new URLSearchParams(location.hash.slice(1)).get("manage");
+  if (!code) return;
+  pairingFromLink = code;
+  history.replaceState(null, "", location.pathname + location.search);
+  entry();
+});
+
 entry();
-if (apiBase && session) {
+if (apiBase && session && !pairingFromLink) {
   await refresh();
   if (!snapshot && session) notice("לא ניתן לטעון את הרשימה כרגע. אפשר לרענן ולנסות שוב.");
 }
