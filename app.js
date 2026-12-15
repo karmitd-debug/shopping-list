@@ -7,7 +7,8 @@ const storageKey = "shopping-family-session-v1";
 const demoKey = "shopping-family-demo-v1";
 const productForm = byId("product-form");
 const owner = () => snapshot?.me.role === "owner";
-let session = localStorage.getItem(storageKey);
+let session = null;
+try { session = localStorage.getItem(storageKey); } catch { /* Storage may be blocked by the browser. */ }
 let demo = false;
 let snapshot;
 let filter = "";
@@ -90,7 +91,28 @@ function show(data) {
   render();
 }
 
+const categoryTerms = [
+  ["cleaning", "אקונומיקה|סבון כלים|נוזל כלים|נוזל כביסה|אבקת כביסה|מרכך כביסה|מגבונים|נייר טואלט|שקיות אשפה|ספוג כלים"],
+  ["frozen", "קפוא|קפואה|קפואים|קפואות|גלידה|ארטיק|צ יפס קפוא"],
+  ["canned", "שימורים|שימורי|טונה|סרדינים|רסק עגבניות|עגבניות מרוסקות|זיתים בצנצנת|תירס בקופסה"],
+  ["dairy", "חלב|גבינה|גבינת|גבינות|יוגורט|קוטג|שמנת|חמאה|לבן|מעדן חלב|מוצרלה|פטה|בולגרית"],
+  ["fridge", "ביצה|ביצים|עוף|בשר|דג|סלמון|פסטרמה|נקניק|נקניקיות|טופו|חומוס מוכן|סלט מוכן"],
+  ["produce", "עגבנייה|עגבניה|עגבניות|מלפפון|מלפפונים|בצל|בצלים|גזר|גזרים|תפוח אדמה|תפוחי אדמה|בטטה|בטטות|חסה|פלפל|פלפלים|קישוא|קישואים|כרוב|כרובית|ברוקולי|אבוקדו|פטריות|שום|פטרוזיליה|כוסברה|ירקות"],
+  ["fruit", "תפוח|תפוחים|בננה|בננות|אגס|אגסים|תפוז|תפוזים|לימון|לימונים|קלמנטינה|ענבים|אבטיח|מלון|תות|תותים|אפרסק|מנגו|אננס|פירות"],
+  ["pantry", "פסטה|אורז|קמח|סוכר|מלח|שמן|פתיתים|קוסקוס|בורגול|קינואה|עדשים|קטניות|קפה|תה|לחם|לחמניות|קורנפלקס|גרנולה|קרקרים|ביסקוויטים|שוקולד"]
+].map(([key, words]) => [key, words.split("|")]);
+
+function suggestCategory(name) {
+  const plainName = " " + name.normalize("NFKC").replace(/[\u0591-\u05c7]/g, "").replace(/['׳"]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+  return categoryTerms.find(([, words]) => words.some(word => plainName.includes(" " + word + " ")))?.[0];
+}
+
 const select = productForm.elements.category;
+let categoryChosenByUser = false;
+select.addEventListener("change", () => { categoryChosenByUser = true; });
+productForm.elements.name.addEventListener("input", event => {
+  if (!categoryChosenByUser) select.value = suggestCategory(event.target.value) || filter || "misc";
+});
 for (const [index, [key, label, icon]] of departments.entries()) {
   select.add(new Option(label, key));
   const node = button("", () => { filter = key; render(); }, "category");
@@ -187,7 +209,7 @@ async function refresh() {
     if (!busy && (!snapshot || data.revision > snapshot.revision)) show(data);
   } catch (error) {
     if (error.status === 401 || error.status === 404) {
-      localStorage.removeItem(storageKey);
+      try { localStorage.removeItem(storageKey); } catch { /* Storage may be blocked by the browser. */ }
       session = null;
       snapshot = null;
       entry();
@@ -261,6 +283,7 @@ byId("demo").addEventListener("click", startDemo);
 byId("leave").addEventListener("click", () => { demo = false; snapshot = undefined; entry(); });
 byId("add").addEventListener("click", () => {
   productForm.reset();
+  categoryChosenByUser = false;
   select.value = filter || "misc";
   byId("recurring-field").hidden = !owner();
   byId("dialog").showModal();
@@ -287,22 +310,48 @@ byId("confirm-dialog").addEventListener("close", async () => {
   if (byId("confirm-dialog").returnValue === "complete" && await change("finish")) notice("הרשימה לשבוע הבא מוכנה.");
 });
 byId("entry-invite").addEventListener("input", refreshEntryButton);
-byId("entry-form").addEventListener("submit", async event => {
+const entryForm = byId("entry-form");
+const entryName = byId("entry-name");
+const entryButton = byId("entry-button");
+const entryFeedback = element("p");
+entryFeedback.setAttribute("role", "alert");
+entryFeedback.hidden = true;
+entryForm.append(entryFeedback);
+entryForm.noValidate = true;
+
+entryForm.addEventListener("submit", async event => {
   event.preventDefault();
-  event.submitter.disabled = true;
+  if (entryButton.disabled) return;
+  entryFeedback.hidden = true;
+  const name = entryName.value.trim();
+  if (!name) {
+    entryFeedback.textContent = "כדי לפתוח רשימה או להצטרף, יש למלא את השדה ״השם שלך״.";
+    entryFeedback.hidden = false;
+    entryName.focus();
+    return;
+  }
+  entryButton.disabled = true;
+  entryButton.textContent = "מתחברת…";
   notice();
   try {
-    const name = cleanName(byId("entry-name").value);
     const writtenInvite = byId("entry-invite").value.trim();
     const invite = inviteToken || (writtenInvite ? readInvite(writtenInvite) : null);
-    const data = await request(invite ? "/join" : "/create", { name, invite });
+    const data = await request(invite ? "/join" : "/create", { name: cleanName(name), invite });
     session = data.token;
-    localStorage.setItem(storageKey, session);
+    try {
+      localStorage.setItem(storageKey, session);
+    } catch {
+      notice("הרשימה נפתחה. הדפדפן חוסם שמירה במכשיר, לכן הגישה לרשימה עלולה להתנתק בסגירת החלון.");
+    }
     history.replaceState(null, "", location.pathname + location.search);
     show(data);
   } catch (error) {
-    notice(error.status ? error.message : "לא ניתן להתחבר כרגע. כדאי לבדוק את החיבור לאינטרנט.");
-  } finally { event.submitter.disabled = false; }
+    entryFeedback.textContent = error.status ? error.message : "לא הצלחנו להתחבר. בדקי את החיבור לאינטרנט ונסי שוב.";
+    entryFeedback.hidden = false;
+  } finally {
+    entryButton.disabled = false;
+    refreshEntryButton();
+  }
 });
 
 entry();
