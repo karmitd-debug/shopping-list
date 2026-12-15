@@ -1,0 +1,14 @@
+name = "family-shopping-list"
+main = "worker.mjs"
+compatibility_date = "2025-12-01"
+
+[vars]
+APP_ORIGIN = "https://karmitd-debug.github.io"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "family-shopping-list"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[triggers]
+crons = ["0 6,7 * * THU"]
