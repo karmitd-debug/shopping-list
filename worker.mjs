@@ -1,5 +1,4 @@
 import { applyListChange, cleanName, ListError } from "./list.mjs";
-import { endpointOf, sendReminders } from "./reminders.mjs";
 
 const tokenPattern = /^[0-9a-f]{64}$/;
 const newToken = () => crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "");
@@ -106,19 +105,6 @@ async function handle(request, env) {
     const member = state.members[hash];
     if (!member) throw new ListError("נדרשת הצטרפות לרשימה.", 401);
     if (path === "/list" && request.method === "GET") return json(view(row, member, state), env);
-    if (path === "/reminders" && request.method === "POST") {
-      if (!env.PUSH_PUBLIC_KEY) throw new ListError("התזכורות עדיין לא הוגדרו.", 503);
-      const endpoint = endpointOf(body.endpoint);
-      if (body.enabled === true) {
-        await env.DB.prepare(
-          "INSERT INTO push_subscriptions (endpoint, member_id) VALUES (?, ?) ON CONFLICT(endpoint) DO NOTHING"
-        ).bind(endpoint, member.id).run();
-      } else {
-        await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND member_id = ?")
-          .bind(endpoint, member.id).run();
-      }
-      return json({ ok: true }, env);
-    }
     let invite = row.invite;
     if (path === "/invite" && request.method === "POST" && body.action === "rotate") {
       if (member.role !== "owner") throw new ListError("פעולה זו זמינה למנהלת הרשימה.", 403);
@@ -135,9 +121,6 @@ async function handle(request, env) {
 }
 
 export default {
-  async scheduled(controller, env) {
-    await sendReminders(controller.scheduledTime, env);
-  },
   async fetch(request, env) {
     try { return await handle(request, env); }
     catch (error) {
