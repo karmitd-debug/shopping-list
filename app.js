@@ -141,6 +141,58 @@ for (const [index, [key, label, icon]] of departments.entries()) {
   byId("categories").append(node);
 }
 
+const categoryDialog = element("dialog");
+const categoryTitle = element("h2", "שינוי מחלקה");
+categoryTitle.id = "change-category-title";
+categoryDialog.setAttribute("aria-labelledby", categoryTitle.id);
+const categoryForm = element("form");
+const categoryLabel = element("label", "מחלקה");
+const categorySelect = element("select");
+for (const [key, label] of departments) categorySelect.add(new Option(label, key));
+categoryLabel.append(categorySelect);
+const categoryFeedback = element("p");
+categoryFeedback.setAttribute("role", "alert");
+categoryFeedback.hidden = true;
+const categorySave = element("button", "שמירה", "primary");
+categorySave.type = "submit";
+const categoryActions = element("div", "", "actions");
+categoryActions.append(categorySave, button("ביטול", () => categoryDialog.close()));
+categoryForm.append(categoryLabel, categoryFeedback, categoryActions);
+categoryDialog.append(categoryTitle, categoryForm);
+document.body.append(categoryDialog);
+
+let categoryItemId;
+function editItemCategory(item) {
+  categoryItemId = item.id;
+  categoryTitle.textContent = "שינוי מחלקה: " + item.name;
+  categorySelect.value = item.category;
+  categoryFeedback.hidden = true;
+  categoryDialog.showModal();
+}
+
+categoryForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (busy) return;
+  categorySave.disabled = true;
+  categoryFeedback.hidden = true;
+  const category = categorySelect.value;
+  try {
+    const saved = await change("category", categoryItemId, { category }, message => {
+      categoryFeedback.textContent = message;
+      categoryFeedback.hidden = false;
+    });
+    if (saved) {
+      if (filter && filter !== category) {
+        filter = category;
+        render();
+      }
+      if (categoryDialog.open) categoryDialog.close();
+    }
+  } finally {
+    categorySave.disabled = false;
+  }
+});
+
 function itemRow(item) {
   const row = element("div", "", "item");
   if (item.carry) row.dataset.carry = "";
@@ -157,7 +209,9 @@ function itemRow(item) {
   if (owner() || item.authorId === snapshot.me.id) {
     const remove = button("הסרה", () => change("remove", item.id));
     remove.setAttribute("aria-label", "הסרת " + item.name);
-    tools.append(remove);
+    const editCategory = button("שינוי מחלקה", () => editItemCategory(item));
+    editCategory.setAttribute("aria-label", "שינוי מחלקה של " + item.name);
+    tools.append(editCategory, remove);
   }
   row.append(description, tools);
   return row;
@@ -280,7 +334,7 @@ async function refresh() {
   }
 }
 
-async function change(action, id, fields = {}) {
+async function change(action, id, fields = {}, reportError = notice) {
   if (busy) return false;
   busy = true;
   notice();
@@ -295,7 +349,7 @@ async function change(action, id, fields = {}) {
     }
     return true;
   } catch (error) {
-    notice(error.status ? error.message : "לא ניתן לשמור כרגע. כדאי לבדוק את החיבור לאינטרנט.");
+    reportError(error.status ? error.message : "לא ניתן לשמור כרגע. כדאי לבדוק את החיבור לאינטרנט.");
     return false;
   } finally {
     busy = false;
