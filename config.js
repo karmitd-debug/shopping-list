@@ -1,2 +1,2 @@
-// Set to the HTTPS URL of the deployed Worker, without a trailing slash.
-export const apiBase = "";
+// Production Worker endpoint for the shared family list.
+export const apiBase = "https://family-shopping-list.karmitd.workers.dev";
