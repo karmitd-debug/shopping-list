@@ -1,4 +1,4 @@
-import { apiBase, pushPublicKey } from "./config.js";
+import { apiBase } from "./config.js";
 import { applyListChange, cleanName, departments } from "./list.mjs";
 
 const byId = id => document.getElementById(id);
@@ -12,66 +12,7 @@ let demo = false;
 let snapshot;
 let filter = "";
 let busy = false;
-let registration;
-let subscription;
-const serviceWorker = "serviceWorker" in navigator
-  ? navigator.serviceWorker.register("./sw.js").then(() => navigator.serviceWorker.ready).catch(() => null)
-  : Promise.resolve(null);
-
-async function setupReminderButton() {
-  if (!pushPublicKey || demo || !session) return;
-  byId("reminders").hidden = false;
-  registration = await serviceWorker;
-  const toggle = byId("reminder-toggle");
-  if (!registration?.pushManager) {
-    toggle.hidden = true;
-    byId("reminder-status").textContent = "באייפון, הוסיפו את האפליקציה למסך הבית ופתחו אותה משם כדי להפעיל התראות.";
-    return;
-  }
-  try {
-    subscription = await registration.pushManager.getSubscription();
-    toggle.textContent = subscription ? "כיבוי תזכורת" : "הפעלת תזכורת";
-  } catch {
-    toggle.disabled = true;
-    byId("reminder-status").textContent = "לא ניתן לבדוק את הגדרות ההתראה במכשיר.";
-  }
-}
-
-byId("reminder-toggle").addEventListener("click", async event => {
-  const toggle = event.currentTarget;
-  const status = byId("reminder-status");
-  if (!registration) return;
-  toggle.disabled = true;
-  try {
-    if (subscription) {
-      const endpoint = subscription.endpoint;
-      await request("/reminders", { endpoint, enabled: false });
-      await subscription.unsubscribe();
-      subscription = null;
-      toggle.textContent = "הפעלת תזכורת";
-      status.textContent = "התזכורת כובתה במכשיר הזה.";
-    } else {
-      const raw = atob(pushPublicKey.replaceAll("-", "+").replaceAll("_", "/"));
-      const current = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: Uint8Array.from(raw, char => char.charCodeAt(0))
-      });
-      try {
-        await request("/reminders", { endpoint: current.endpoint, enabled: true });
-      } catch (error) {
-        await current.unsubscribe();
-        throw error;
-      }
-      subscription = current;
-      toggle.textContent = "כיבוי תזכורת";
-      status.textContent = "התזכורת פעילה ביום חמישי ב־9:00, לפי שעון ישראל.";
-    }
-  } catch (error) {
-    status.textContent = error.name === "NotAllowedError"
-      ? "כדי להפעיל את התזכורת, יש לאפשר התראות בהגדרות המכשיר."
-      : "לא ניתן לעדכן את התזכורת כרגע. אפשר לנסות שוב.";
-  } finally { toggle.disabled = false; }
-});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -107,6 +48,20 @@ async function request(path, body) {
   return result;
 }
 
+function refreshEntryButton() {
+  byId("entry-button").textContent = inviteToken || byId("entry-invite").value.trim() ? "הצטרפות" : "יצירת הרשימה";
+}
+
+function readInvite(value) {
+  if (/^[a-f0-9]{64}$/.test(value)) return value;
+  const url = new URL(value, location.href);
+  const invite = new URLSearchParams(url.hash.slice(1)).get("join");
+  if (url.origin !== location.origin || !/^[a-f0-9]{64}$/.test(invite || "")) {
+    throw Object.assign(new Error("זה לא קישור הזמנה תקף לרשימה."), { status: 400 });
+  }
+  return invite;
+}
+
 function entry() {
   const form = byId("entry-form");
   byId("entry").hidden = false;
@@ -117,15 +72,14 @@ function entry() {
   byId("entry-copy").textContent = !apiBase
     ? "בתצוגת הניסיון השינויים נשמרים במכשיר הזה. הסנכרון המשפחתי יפעל לאחר חיבור השרת."
     : inviteToken ? "בחרו שם שיופיע ליד המוצרים שתוסיפו." : "אחרי פתיחת הרשימה יופיע קישור הזמנה לבני המשפחה.";
-  byId("entry-button").textContent = inviteToken ? "הצטרפות" : "יצירת הרשימה";
+  byId("invite-entry").hidden = Boolean(inviteToken);
+  refreshEntryButton();
   form.hidden = !apiBase;
   byId("demo").hidden = Boolean(apiBase);
 }
 
 function show(data) {
-  const initial = !snapshot;
   snapshot = data;
-  if (initial) void setupReminderButton();
   byId("entry").hidden = true;
   byId("dashboard").hidden = false;
   byId("hero-actions").hidden = false;
@@ -332,13 +286,16 @@ byId("finish").addEventListener("click", () => {
 byId("confirm-dialog").addEventListener("close", async () => {
   if (byId("confirm-dialog").returnValue === "complete" && await change("finish")) notice("הרשימה לשבוע הבא מוכנה.");
 });
+byId("entry-invite").addEventListener("input", refreshEntryButton);
 byId("entry-form").addEventListener("submit", async event => {
   event.preventDefault();
   event.submitter.disabled = true;
   notice();
   try {
     const name = cleanName(byId("entry-name").value);
-    const data = await request(inviteToken ? "/join" : "/create", { name, invite: inviteToken });
+    const writtenInvite = byId("entry-invite").value.trim();
+    const invite = inviteToken || (writtenInvite ? readInvite(writtenInvite) : null);
+    const data = await request(invite ? "/join" : "/create", { name, invite });
     session = data.token;
     localStorage.setItem(storageKey, session);
     history.replaceState(null, "", location.pathname + location.search);
