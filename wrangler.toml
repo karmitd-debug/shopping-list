@@ -9,6 +9,3 @@ APP_ORIGIN = "https://karmitd-debug.github.io"
 binding = "DB"
 database_name = "family-shopping-list"
 database_id = "REPLACE_WITH_D1_DATABASE_ID"
-
-[triggers]
-crons = ["0 6,7 * * THU"]
