@@ -35,6 +35,7 @@
     <p id="entry-copy"></p>
     <form id="entry-form">
       <label>השם שלך <input id="entry-name" name="name" maxlength="45" required autocomplete="given-name"></label>
+      <label id="invite-entry">קישור הזמנה <input id="entry-invite" type="text" inputmode="url" autocomplete="off" placeholder="אם קיבלתם קישור, הדביקו אותו כאן"></label>
       <button type="submit" class="primary" id="entry-button"></button>
     </form>
     <button type="button" class="plain" id="demo" hidden>פתיחת תצוגת ניסיון</button>
@@ -55,10 +56,6 @@
       <div class="actions">
         <button class="primary" type="button" id="finish">סיימתי לקנות</button>
       </div>
-    </section>
-    <section class="manage" id="reminders" hidden aria-labelledby="reminders-heading">
-      <div class="section-head"><h2 id="reminders-heading">תזכורת שבועית</h2><button type="button" id="reminder-toggle" class="soft">הפעלת תזכורת</button></div>
-      <p id="reminder-status" role="status">יום חמישי ב־9:00, לפי שעון ישראל.</p>
     </section>
     <p class="bye" id="session-action" hidden><button class="plain" id="leave" type="button">יציאה מתצוגת הניסיון</button></p>
   </div>
@@ -89,7 +86,7 @@
 
 <dialog id="share-dialog">
   <div class="dialog-head"><h2>הזמנת המשפחה</h2><button type="button" id="close-share" class="plain" aria-label="סגירה">✕</button></div>
-  <p>כל מי שיקבל את הקישור יוכל להצטרף לרשימה.</p>
+  <p>כל מי שיקבל את הקישור יוכל להצטרף. אם האפליקציה כבר מותקנת, אפשר להדביק את הקישור במסך ההצטרפות שלה.</p>
   <label>קישור הזמנה <input readonly id="invite-link"></label>
   <div class="actions"><button type="button" class="primary" id="copy">העתקה</button><a class="soft" id="wa-invite" target="_blank" rel="noopener">שיתוף בוואטסאפ</a><button type="button" class="plain" id="revoke">החלפת קישור</button></div>
   <p id="share-status" role="status"></p>
