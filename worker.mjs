@@ -94,6 +94,27 @@ async function handle(request, env) {
     }
     throw new ListError("הרשימה מתעדכנת עכשיו. אפשר לנסות שוב.", 409);
   }
+  if (request.method === "POST" && path === "/connect") {
+    const [listId, code, extra] = typeof body.code === "string" ? body.code.split(".") : [];
+    const unavailable = () => new ListError("קישור המנהלת פג או כבר שימש. צרי קישור חדש במכשיר שבו הרשימה פתוחה.", 400);
+    if (!listId || !tokenPattern.test(code) || extra !== undefined) throw unavailable();
+    const codeHash = await digest(code);
+    const secret = newToken();
+    const secretHash = await digest(secret);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const row = await findList(env, "id", listId);
+      if (!row) throw unavailable();
+      const state = JSON.parse(row.state);
+      const pairing = state.ownerPairing;
+      const member = pairing && state.members[pairing.ownerHash];
+      if (!pairing || pairing.hash !== codeHash || pairing.expires <= Date.now() || member?.role !== "owner") throw unavailable();
+      delete state.ownerPairing;
+      state.members[secretHash] = member;
+      const updated = await update(env, row, state);
+      if (updated) return json({ ...view(updated, member, state), token: row.id + "." + secret }, env, 201);
+    }
+    throw new ListError("הרשימה מתעדכנת עכשיו. אפשר לנסות שוב.", 409);
+  }
   const authorization = request.headers.get("Authorization") || "";
   const [id, secret] = authorization.startsWith("Bearer ") ? authorization.slice(7).split(".") : [];
   if (!id || !tokenPattern.test(secret)) throw new ListError("נדרשת הצטרפות לרשימה.", 401);
@@ -105,6 +126,13 @@ async function handle(request, env) {
     const member = state.members[hash];
     if (!member) throw new ListError("נדרשת הצטרפות לרשימה.", 401);
     if (path === "/list" && request.method === "GET") return json(view(row, member, state), env);
+    if (path === "/pair" && request.method === "POST") {
+      if (member.role !== "owner") throw new ListError("פעולה זו זמינה למנהלת הרשימה.", 403);
+      const code = newToken();
+      state.ownerPairing = { hash: await digest(code), ownerHash: hash, expires: Date.now() + 15 * 60 * 1000 };
+      if (await update(env, row, state)) return json({ code: row.id + "." + code }, env);
+      continue;
+    }
     let invite = row.invite;
     if (path === "/invite" && request.method === "POST" && body.action === "rotate") {
       if (member.role !== "owner") throw new ListError("פעולה זו זמינה למנהלת הרשימה.", 403);
