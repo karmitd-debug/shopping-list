@@ -8,4 +8,4 @@ APP_ORIGIN = "https://karmitd-debug.github.io"
 [[d1_databases]]
 binding = "DB"
 database_name = "family-shopping-list"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "3af1227e-0fe1-429c-95ec-e8d380d8bc97"
