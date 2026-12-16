@@ -78,3 +78,7 @@ input[type="checkbox"] { width:20px; min-height:auto; height:20px; accent-color:
   .item { flex-wrap:wrap }
 }
 @media (max-width:350px) { .hero { grid-template-columns:minmax(0,1fr) 72px } }
+
+section[aria-labelledby="shopping-summary-title"] table {
+  font-size: 1.125rem;
+}
